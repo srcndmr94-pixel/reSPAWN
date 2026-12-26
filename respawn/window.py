@@ -1,224 +1,166 @@
 from __future__ import annotations
 
-import platform
 from datetime import datetime
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QProgressBar, QTableWidget, QTableWidgetItem, QMessageBox,
-    QTextEdit, QHeaderView, QStackedWidget, QListWidget, QListWidgetItem,
-    QComboBox, QGridLayout
+    QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFrame,
+    QProgressBar,QTableWidget,QTableWidgetItem,QMessageBox,QTextEdit,
+    QHeaderView,QStackedWidget,QListWidget,QListWidgetItem,QComboBox,QGridLayout
 )
 from .monitor import get_snapshot, top_processes, running_games
 from .optimizer import cleanup_user_temp
 from .presentmon import PresentMonCapture
 
 STYLE = """
-QMainWindow, QWidget { background:#090b10; color:#f1f3f7; font-family:Segoe UI; }
-QFrame#Card { background:#131823; border:1px solid #283142; border-radius:12px; }
-QLabel#Muted { color:#929bad; }
-QLabel#Metric { color:#fff; font-size:30px; font-weight:800; }
-QLabel#Hero { color:#ff4655; font-size:34px; font-weight:900; }
-QPushButton { background:#e3313d; color:white; border:0; border-radius:8px; padding:10px 14px; font-weight:700; }
-QPushButton:hover { background:#ff4655; }
-QPushButton:disabled { background:#454b56; color:#aab0ba; }
-QListWidget { background:#0d1119; border:0; color:#b9c2d0; padding:8px; }
-QListWidget::item { padding:14px 12px; border-radius:7px; }
-QListWidget::item:selected { background:#35191f; color:#ff5965; }
-QProgressBar { background:#252d3a; border:0; border-radius:5px; height:9px; }
-QProgressBar::chunk { background:#e3313d; border-radius:5px; }
-QTableWidget { background:#10151f; alternate-background-color:#171e2a; gridline-color:#283142; border:1px solid #283142; border-radius:8px; }
-QHeaderView::section { background:#1b2330; color:#b8c1ce; padding:8px; border:0; }
-QTextEdit,QComboBox { background:#10151f; border:1px solid #283142; border-radius:7px; padding:8px; color:#f1f3f7; }
+QMainWindow,QWidget{background:#0b0c0f;color:#f1f1f3;font-family:Segoe UI}
+QFrame#Card{background:#141518;border:1px solid #292b30;border-radius:10px}
+QFrame#Sidebar{background:#101114;border:0;border-right:1px solid #24262b}
+QLabel#Brand{color:#f04b42;font-size:27px;font-weight:900}
+QLabel#Muted{color:#8e929b;font-size:11px}
+QLabel#Metric{font-size:27px;font-weight:800;color:#f5f5f5}
+QLabel#Section{font-size:15px;font-weight:700;color:#f5f5f5}
+QPushButton{background:#24262b;color:#f4f4f4;border:1px solid #383a40;border-radius:7px;padding:10px 13px;font-weight:650}
+QPushButton:hover{border-color:#ed5148;background:#302326}
+QPushButton#Red{background:#8f2926;border:1px solid #c4483e}
+QPushButton#Green{background:#183d2a;border:1px solid #34794d}
+QPushButton#Purple{background:#30204d;border:1px solid #6942a3}
+QListWidget{background:transparent;border:0;color:#a9abb1;outline:0}
+QListWidget::item{padding:13px 5px;margin:3px 0;border-radius:7px;text-align:center}
+QListWidget::item:selected{background:#33201f;color:#ff665b}
+QProgressBar{background:#25272c;border:0;border-radius:5px;height:8px}
+QProgressBar::chunk{background:#e7473f;border-radius:5px}
+QTableWidget{background:#14161a;alternate-background-color:#1b1d22;gridline-color:#2d3036;border:1px solid #303238}
+QHeaderView::section{background:#202228;color:#bfc1c7;padding:7px;border:0}
+QComboBox,QTextEdit{background:#17191e;border:1px solid #353840;border-radius:6px;padding:7px;color:#eee}
 """
 
-class MetricCard(QFrame):
-    def __init__(self, title: str, unit: str = "%"):
-        super().__init__()
-        self.setObjectName("Card")
-        layout = QVBoxLayout(self)
-        self.title = QLabel(title); self.title.setObjectName("Muted")
-        self.value = QLabel("--"); self.value.setObjectName("Metric")
-        self.detail = QLabel("Veri bekleniyor"); self.detail.setObjectName("Muted")
-        self.bar = QProgressBar(); self.bar.setRange(0, 100); self.bar.setTextVisible(False)
-        self.unit = unit
-        for widget in (self.title, self.value, self.bar, self.detail):
-            layout.addWidget(widget)
-
-    def set_value(self, value: float | None, detail: str = "", unit: str | None = None):
+class Tile(QFrame):
+    def __init__(self,title,unit=""):
+        super().__init__(); self.setObjectName("Card"); self.unit=unit
+        lay=QVBoxLayout(self); lay.setContentsMargins(13,11,13,11); lay.setSpacing(5)
+        self.heading=QLabel(title); self.heading.setObjectName("Muted")
+        self.value=QLabel("--"); self.value.setObjectName("Metric")
+        self.detail=QLabel("Veri bekleniyor"); self.detail.setObjectName("Muted")
+        self.bar=QProgressBar(); self.bar.setRange(0,100); self.bar.setTextVisible(False)
+        lay.addWidget(self.heading); lay.addWidget(self.value); lay.addWidget(self.bar); lay.addWidget(self.detail)
+    def set_value(self,value,detail="",unit=None):
         if value is None:
-            self.value.setText("N/A"); self.bar.setValue(0); self.detail.setText(detail or "Veri mevcut değil")
+            self.value.setText("N/A"); self.bar.setValue(0); self.detail.setText(detail or "Sensör verisi yok")
         else:
-            self.value.setText(f"{value:.1f}{unit if unit is not None else self.unit}")
-            self.bar.setValue(max(0, min(100, int(value))))
-            self.detail.setText(detail)
+            self.value.setText(f"{value:.1f}{self.unit if unit is None else unit}")
+            self.bar.setValue(max(0,min(100,int(value)))); self.detail.setText(detail)
 
 class MainWindow(QMainWindow):
     def __init__(self):
-        super().__init__()
-        self.setWindowTitle("reSPAWN | Gaming Performance Suite")
-        self.resize(1440, 900); self.setMinimumSize(1120, 720); self.setStyleSheet(STYLE)
-        self.capture = PresentMonCapture()
-        self._build_ui()
-        self.timer = QTimer(self); self.timer.timeout.connect(self.refresh); self.timer.start(1000)
-        self.refresh()
-        self.add_log("reSPAWN 0.2 başlatıldı. FPS için PresentMon ETW ölçümü kullanılır.")
-
-    def _card(self, title: str, unit: str = "%") -> MetricCard:
-        return MetricCard(title, unit)
-
-    def _build_ui(self):
-        central = QWidget(); self.setCentralWidget(central)
-        outer = QHBoxLayout(central); outer.setContentsMargins(0,0,0,0); outer.setSpacing(0)
-        sidebar = QFrame(); sidebar.setFixedWidth(225); sidebar.setStyleSheet("background:#0d1119;border-right:1px solid #252d3a;")
-        side = QVBoxLayout(sidebar); side.setContentsMargins(16,24,16,16)
-        logo = QLabel("reSPAWN"); logo.setObjectName("Hero"); side.addWidget(logo)
-        tag = QLabel("GAMING PERFORMANCE SUITE"); tag.setObjectName("Muted"); side.addWidget(tag)
-        self.nav = QListWidget()
-        for label in ("Genel Bakış","Oyun Performansı","Donanım İzleme","Optimizasyon","Ayarlar"):
-            self.nav.addItem(QListWidgetItem(label))
-        self.nav.setCurrentRow(0); side.addWidget(self.nav,1)
-        foot = QLabel("WINDOWS 10 / 11\nBLACK • RED EDITION"); foot.setObjectName("Muted"); side.addWidget(foot)
-        outer.addWidget(sidebar)
-        self.pages = QStackedWidget(); outer.addWidget(self.pages,1)
-        self.pages.addWidget(self._dashboard_page())
-        self.pages.addWidget(self._game_page())
-        self.pages.addWidget(self._hardware_page())
-        self.pages.addWidget(self._optimizer_page())
-        self.pages.addWidget(self._settings_page())
+        super().__init__(); self.setWindowTitle("reSPAWN | Performance Suite")
+        self.resize(1500,940); self.setMinimumSize(1180,760); self.setStyleSheet(STYLE)
+        self.capture=PresentMonCapture(); self._build()
+        self.timer=QTimer(self); self.timer.timeout.connect(self.refresh); self.timer.start(1000)
+        self.refresh(); self.log("reSPAWN başlatıldı. FPS için PresentMon gerekir.")
+    def _build(self):
+        root=QWidget(); self.setCentralWidget(root); outer=QHBoxLayout(root); outer.setContentsMargins(0,0,0,0); outer.setSpacing(0)
+        side=QFrame(); side.setObjectName("Sidebar"); side.setFixedWidth(78); sl=QVBoxLayout(side); sl.setContentsMargins(8,16,8,12)
+        mark=QLabel("R"); mark.setAlignment(Qt.AlignCenter); mark.setStyleSheet("font-size:34px;font-weight:900;color:white"); sl.addWidget(mark)
+        self.nav=QListWidget(); self.nav.setFixedWidth(62)
+        for item in ["⌂\nHome","⚒\nOptimize","◇\nClean","◴\nBenchmark","⚙\nSettings"]: self.nav.addItem(QListWidgetItem(item))
+        self.nav.setCurrentRow(0); sl.addWidget(self.nav,1); outer.addWidget(side)
+        self.pages=QStackedWidget(); outer.addWidget(self.pages,1)
+        self.pages.addWidget(self.home()); self.pages.addWidget(self.optimize_page()); self.pages.addWidget(self.clean_page()); self.pages.addWidget(self.benchmark_page()); self.pages.addWidget(self.settings_page())
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
-
-    def _page(self, title: str, subtitle: str):
-        page=QWidget(); layout=QVBoxLayout(page); layout.setContentsMargins(28,24,28,24); layout.setSpacing(16)
-        heading=QLabel(title); heading.setStyleSheet("font-size:25px;font-weight:800;")
-        sub=QLabel(subtitle); sub.setObjectName("Muted")
-        layout.addWidget(heading); layout.addWidget(sub)
-        return page,layout
-
-    def _dashboard_page(self):
-        page,layout=self._page("Genel Bakış","Canlı sistem durumu ve aktif oyun performansı.")
-        self.status=QLabel("● SİSTEM İZLENİYOR"); self.status.setStyleSheet("color:#65d69a;font-weight:700;"); layout.addWidget(self.status)
-        row=QHBoxLayout()
-        self.fps=self._card("ANLIK FPS"," FPS"); self.avgfps=self._card("ORTALAMA FPS"," FPS"); self.lowfps=self._card("%1 LOW"," FPS")
-        for card in (self.fps,self.avgfps,self.lowfps): row.addWidget(card)
-        layout.addLayout(row)
-        row2=QHBoxLayout()
-        self.cpu=self._card("CPU KULLANIMI"); self.ram=self._card("RAM KULLANIMI"); self.gpu=self._card("GPU KULLANIMI"); self.gputemp=self._card("GPU SICAKLIĞI"," °C")
-        for card in (self.cpu,self.ram,self.gpu,self.gputemp): row2.addWidget(card)
-        layout.addLayout(row2)
-        self.game_status=QLabel("Oyun ölçümü başlamadı. Oyun Performansı bölümünden oyun seç.")
-        self.game_status.setObjectName("Muted"); layout.addWidget(self.game_status)
-        self.overview_log=QTextEdit(); self.overview_log.setReadOnly(True); self.overview_log.setMaximumHeight(180); layout.addWidget(self.overview_log)
-        layout.addStretch(); return page
-
-    def _game_page(self):
-        page,layout=self._page("Oyun Performansı","PresentMon ile gerçek kare sunumlarından FPS ve frametime ölçümü.")
-        controls=QHBoxLayout()
-        self.game_combo=QComboBox(); self.game_combo.setMinimumWidth(360)
-        self.detect_button=QPushButton("OYUNLARI TARA"); self.detect_button.clicked.connect(self.detect_games)
-        self.start_button=QPushButton("ÖLÇÜMÜ BAŞLAT"); self.start_button.clicked.connect(self.start_capture)
-        self.stop_button=QPushButton("DURDUR"); self.stop_button.clicked.connect(self.stop_capture)
-        for widget in (self.game_combo,self.detect_button,self.start_button,self.stop_button): controls.addWidget(widget)
-        layout.addLayout(controls)
-        self.game_fps=self._card("ANLIK FPS"," FPS"); self.game_avg=self._card("ORTALAMA FPS"," FPS")
-        self.game_low=self._card("%1 LOW FPS"," FPS"); self.game_frame=self._card("SON FRAMETIME"," ms")
-        cards=QHBoxLayout()
-        for card in (self.game_fps,self.game_avg,self.game_low,self.game_frame): cards.addWidget(card)
-        layout.addLayout(cards)
-        self.capture_info=QLabel("Ölçüm bekliyor. PresentMon.exe bulunamazsa kurulum yönergesi gösterilir.")
-        self.capture_info.setObjectName("Muted"); self.capture_info.setWordWrap(True); layout.addWidget(self.capture_info)
-        layout.addStretch(); return page
-
-    def _hardware_page(self):
-        page,layout=self._page("Donanım İzleme","CPU, GPU, bellek ve sistem kaynakları. Sensör bulunmayan değerler N/A gösterilir.")
-        grid=QGridLayout()
-        self.hw_cpu=self._card("CPU"); self.hw_gpu=self._card("GPU"); self.hw_temp=self._card("GPU SICAKLIK"," °C"); self.hw_vram=self._card("VRAM"," MB")
-        for index,card in enumerate((self.hw_cpu,self.hw_gpu,self.hw_temp,self.hw_vram)): grid.addWidget(card,0,index)
-        layout.addLayout(grid)
-        self.proc_table=QTableWidget(0,3); self.proc_table.setHorizontalHeaderLabels(["Süreç","CPU %","RAM MB"])
-        self.proc_table.horizontalHeader().setSectionResizeMode(0,QHeaderView.Stretch)
-        self.proc_table.setEditTriggers(QTableWidget.NoEditTriggers); self.proc_table.setAlternatingRowColors(True)
-        layout.addWidget(self.proc_table); layout.addStretch(); return page
-
-    def _optimizer_page(self):
-        page,layout=self._page("Optimizasyon","İlk aşamada güvenli bakım. Oyun optimizasyonları ölçüm ve geri alma testlerinden sonra eklenecek.")
-        card=QFrame(); card.setObjectName("Card"); card_layout=QVBoxLayout(card)
-        title=QLabel("GÜVENLİ GEÇİCİ DOSYA TEMİZLİĞİ"); title.setStyleSheet("font-weight:800;")
-        desc=QLabel("Yalnızca kullanıcı geçici klasöründeki 24 saatten eski normal dosyaları siler. Sistem klasörleri, kayıt defteri, servisler ve sürücüler değiştirilmez.")
-        desc.setObjectName("Muted"); desc.setWordWrap(True)
-        self.clean_button=QPushButton("TARAMA VE TEMİZLİK"); self.clean_button.clicked.connect(self.run_cleanup)
-        card_layout.addWidget(title); card_layout.addWidget(desc); card_layout.addWidget(self.clean_button); layout.addWidget(card); layout.addStretch()
-        return page
-
-    def _settings_page(self):
-        page,layout=self._page("Ayarlar","Ölçüm altyapısı ve güvenli çalışma seçenekleri.")
-        card=QFrame(); card.setObjectName("Card"); card_layout=QVBoxLayout(card)
-        card_layout.addWidget(QLabel("PRESENTMON"))
-        self.presentmon_path=QLabel("Aranıyor: tools/PresentMon.exe veya PATH")
-        self.presentmon_path.setObjectName("Muted"); card_layout.addWidget(self.presentmon_path)
-        card_layout.addWidget(QLabel("FPS ölçümü PresentMon ETW verisine dayanır. Desteklenmeyen gecikme ölçümleri N/A kalır; tahmin edilmez."))
-        layout.addWidget(card); layout.addStretch(); return page
-
-    def add_log(self,message:str):
-        if hasattr(self,"overview_log"):
-            self.overview_log.append(f"[{datetime.now():%H:%M:%S}] {message}")
-
+    def page(self,title,subtitle=""):
+        w=QWidget(); l=QVBoxLayout(w); l.setContentsMargins(22,18,22,18); l.setSpacing(12)
+        h=QLabel(title); h.setStyleSheet("font-size:22px;font-weight:750"); l.addWidget(h)
+        if subtitle:
+            s=QLabel(subtitle); s.setObjectName("Muted"); l.addWidget(s)
+        return w,l
+    def home(self):
+        w,l=self.page("Welcome back!","reSPAWN  •  WINDOWS PERFORMANCE & OPTIMIZATION")
+        top=QHBoxLayout()
+        self.bench_tile=Tile("LAST BENCHMARK RESULT"," CRP"); self.score_tile=Tile("OPTIMIZATION STATUS"); self.cleanup_tile=Tile("LAST CLEANUP")
+        for t in (self.bench_tile,self.score_tile,self.cleanup_tile): top.addWidget(t)
+        self.bench_tile.value.setText("—"); self.bench_tile.detail.setText("Henüz benchmark yapılmadı")
+        self.score_tile.value.setText("READY"); self.score_tile.detail.setText("Sistem analizi bekleniyor")
+        self.cleanup_tile.value.setText("—"); self.cleanup_tile.detail.setText("Henüz temizlik yapılmadı")
+        self.bench_button=QPushButton("◴  BENCHMARK"); self.bench_button.setObjectName("Red"); self.bench_button.clicked.connect(lambda:self.nav.setCurrentRow(3))
+        self.optimize_button=QPushButton("⚡  OPTIMIZE"); self.optimize_button.setObjectName("Green"); self.optimize_button.clicked.connect(lambda:self.nav.setCurrentRow(1))
+        self.scan_button=QPushButton("⌕  SCAN"); self.scan_button.setObjectName("Purple"); self.scan_button.clicked.connect(self.scan_system)
+        for tile,button in zip((self.bench_tile,self.score_tile,self.cleanup_tile),(self.bench_button,self.optimize_button,self.scan_button)):
+            tile.layout().addWidget(button)
+        l.addLayout(top)
+        mid=QHBoxLayout()
+        notifications=QFrame(); notifications.setObjectName("Card"); nl=QVBoxLayout(notifications)
+        nl.addWidget(QLabel("NOTIFICATION CENTRE",objectName="Section"))
+        self.notifications=QTextEdit(); self.notifications.setReadOnly(True); self.notifications.setMinimumHeight(270)
+        self.notifications.setPlainText("System monitoring active.\n\nFPS telemetry: PresentMon setup required.\n\nHardware alerts will appear here when detected.")
+        nl.addWidget(self.notifications); mid.addWidget(notifications,5)
+        temps=QFrame(); temps.setObjectName("Card"); tl=QVBoxLayout(temps); tl.addWidget(QLabel("LIVE HARDWARE",objectName="Section"))
+        self.cpu_temp=Tile("CPU TEMPERATURE"," °C"); self.gpu_temp=Tile("GPU TEMPERATURE"," °C")
+        tl.addWidget(self.cpu_temp); tl.addWidget(self.gpu_temp); mid.addWidget(temps,3)
+        potential=QFrame(); potential.setObjectName("Card"); pl=QVBoxLayout(potential)
+        pl.addWidget(QLabel("POTENTIAL FOR HIGHER FPS",objectName="Section"))
+        pl.addWidget(QLabel("Performance suggestions based on detected hardware. No registry or BIOS changes are made automatically.",objectName="Muted"))
+        self.suggestions=QTextEdit(); self.suggestions.setReadOnly(True); self.suggestions.setPlainText("• Scan your system to review hardware status.\n• Close unnecessary background apps before gaming.\n• Keep GPU drivers up to date.")
+        pl.addWidget(self.suggestions); mid.addWidget(potential,4)
+        l.addLayout(mid,1)
+        hardware=QHBoxLayout()
+        self.cpu_tile=Tile("CPU"); self.gpu_tile=Tile("GPU"); self.ram_tile=Tile("RAM"); self.disk_tile=Tile("SYSTEM DRIVE")
+        for t in (self.cpu_tile,self.gpu_tile,self.ram_tile,self.disk_tile): hardware.addWidget(t)
+        l.addLayout(hardware); return w
+    def optimize_page(self):
+        w,l=self.page("Optimize","Safe, reversible recommendations. No hidden tweaks or automatic registry edits.")
+        self.game_combo=QComboBox(); l.addWidget(self.game_combo)
+        scan=QPushButton("SCAN RUNNING GAMES"); scan.clicked.connect(self.detect_games); l.addWidget(scan)
+        self.optimize_info=QTextEdit(); self.optimize_info.setReadOnly(True); self.optimize_info.setPlainText("Select a running game to inspect its resource usage. Optimization actions will only be enabled after a measured recommendation is available.")
+        l.addWidget(self.optimize_info); return w
+    def clean_page(self):
+        w,l=self.page("Clean","Review temporary files before removing them.")
+        desc=QLabel("Only files older than 24 hours in the current user's temporary directory are eligible. Locked files are skipped.")
+        desc.setWordWrap(True); desc.setObjectName("Muted"); l.addWidget(desc)
+        btn=QPushButton("SCAN & CLEAN TEMP FILES"); btn.setObjectName("Purple"); btn.clicked.connect(self.run_cleanup); l.addWidget(btn)
+        self.clean_info=QLabel("No cleanup has been run in this session."); l.addWidget(self.clean_info); l.addStretch(); return w
+    def benchmark_page(self):
+        w,l=self.page("Benchmark","A reproducible benchmark must measure actual workload results.")
+        l.addWidget(QLabel("CPU / GPU benchmark execution will be added as a separate tested module. No synthetic score is displayed."))
+        l.addStretch(); return w
+    def settings_page(self):
+        w,l=self.page("Settings","Telemetry and application configuration.")
+        l.addWidget(QLabel("FPS provider: PresentMon (external executable required)"))
+        l.addWidget(QLabel("Place PresentMon.exe in tools/PresentMon.exe."))
+        l.addWidget(QLabel("Unavailable sensors and latency values are shown as N/A, never estimated."))
+        l.addStretch(); return w
+    def log(self,msg):
+        if hasattr(self,"notifications"): self.notifications.append(f"[{datetime.now():%H:%M:%S}] {msg}")
+    def scan_system(self):
+        self.refresh(); self.log("System scan completed.")
     def detect_games(self):
         self.game_combo.clear()
-        games=running_games()
-        for name,pid,_ in games: self.game_combo.addItem(f"{name}  (PID {pid})",name)
-        if not games: self.game_combo.addItem("Çalışan oyun/süreç bulunamadı",None)
-        self.add_log(f"{len(games)} çalışan süreç listelendi.")
-
-    def start_capture(self):
-        name=self.game_combo.currentData()
-        if not name:
-            QMessageBox.information(self,"Oyun seç","Önce OYUNLARI TARA ile çalışan oyunu seç."); return
-        if self.capture.start(name):
-            self.capture_info.setText(f"{name} için PresentMon ölçümü başladı.")
-            self.game_status.setText(f"Ölçülen oyun: {name}")
-            self.add_log(f"{name} FPS ölçümü başlatıldı.")
-        else:
-            message=self.capture.error or "PresentMon başlatılamadı."
-            self.capture_info.setText(message+" Resmî PresentMon x64 sürümünü indirip tools/PresentMon.exe konumuna koy.")
-            QMessageBox.warning(self,"PresentMon gerekli",self.capture_info.text())
-
-    def stop_capture(self):
-        self.capture.stop(); self.capture_info.setText("FPS ölçümü durduruldu."); self.add_log("FPS ölçümü durduruldu.")
-
+        for name,pid,mem in running_games(): self.game_combo.addItem(f"{name}  | PID {pid} | {mem:.0f} MB",name)
+        if not self.game_combo.count(): self.game_combo.addItem("No running processes detected",None)
     def refresh(self):
         try:
-            data=get_snapshot()
-            self.cpu.set_value(data.cpu_percent,"İşlemci kullanımı")
-            self.ram.set_value(data.memory_percent,f"{data.memory_used_gb:.1f} / {data.memory_total_gb:.1f} GB")
-            self.gpu.set_value(data.gpu_percent,data.gpu_name)
-            self.gputemp.set_value(data.gpu_temp_c,"GPU sıcaklığı"," °C")
-            self.hw_cpu.set_value(data.cpu_percent,"CPU kullanımı")
-            self.hw_gpu.set_value(data.gpu_percent,data.gpu_name)
-            self.hw_temp.set_value(data.gpu_temp_c,"GPU sıcaklığı"," °C")
-            self.hw_vram.set_value(data.vram_used_mb,f"/ {data.vram_total_mb:.0f} MB" if data.vram_total_mb is not None else "VRAM telemetrisi yok"," MB")
-            rows=top_processes(); self.proc_table.setRowCount(len(rows))
-            for row_index,(name,cpu,mem) in enumerate(rows):
-                for col,value in enumerate((name,f"{cpu:.1f}",f"{mem:.0f}")):
-                    self.proc_table.setItem(row_index,col,QTableWidgetItem(str(value)))
+            d=get_snapshot()
+            self.cpu_tile.set_value(d.cpu_percent,"CPU utilization","%")
+            self.gpu_tile.set_value(d.gpu_percent,d.gpu_name,"%")
+            self.ram_tile.set_value(d.memory_percent,f"{d.memory_used_gb:.1f} / {d.memory_total_gb:.1f} GB","%")
+            self.disk_tile.set_value(d.disk_percent,f"{d.disk_used_gb:.1f} / {d.disk_total_gb:.1f} GB","%")
+            self.gpu_temp.set_value(d.gpu_temp_c,"GPU sensor"," °C")
+            # CPU temperature is not guessed; it remains N/A unless a supported sensor is added.
+            self.cpu_temp.set_value(None,"CPU temperature sensor not configured")
+            if d.gpu_temp_c is not None: self.notifications.setToolTip(f"GPU temperature: {d.gpu_temp_c:.0f} °C")
             metrics=self.capture.poll()
-            for card,key,unit in ((self.fps,"fps"," FPS"),(self.avgfps,"avg_fps"," FPS"),(self.lowfps,"low_1"," FPS"),
-                                  (self.game_fps,"fps"," FPS"),(self.game_avg,"avg_fps"," FPS"),(self.game_low,"low_1"," FPS"),
-                                  (self.game_frame,"frametime"," ms")):
-                card.set_value(metrics[key],f"{metrics['samples']} kare örneği" if metrics["samples"] else "Ölçüm verisi bekleniyor",unit)
-            if self.capture.error: self.capture_info.setText(self.capture.error)
+            if metrics.get("fps") is not None:
+                self.bench_tile.value.setText(f"{metrics['fps']:.0f} FPS")
+                self.bench_tile.detail.setText("Live PresentMon reading")
         except Exception as exc:
-            self.status.setText("● İZLEME HATASI"); self.add_log(f"İzleme hatası: {exc}")
-
+            self.log(f"Monitoring error: {exc}")
     def run_cleanup(self):
-        answer=QMessageBox.question(self,"Güvenli temizlik","Kullanıcı geçici klasöründeki 24 saatten eski dosyalar silinecek. Devam edilsin?",QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+        answer=QMessageBox.question(self,"Confirm cleanup","Delete files older than 24 hours from your user temp folder?",QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
         if answer!=QMessageBox.Yes: return
         try:
             result=cleanup_user_temp(24)
-            summary=f"{result.removed} dosya silindi, {result.reclaimed_bytes/(1024**2):.1f} MB alan kazanıldı; {result.skipped} öğe atlandı."
-            self.add_log(summary); QMessageBox.information(self,"Temizlik tamamlandı",summary)
-        except Exception as exc:
-            QMessageBox.critical(self,"Temizlik hatası",str(exc))
-
+            msg=f"{result.removed} files removed; {result.reclaimed_bytes/(1024**2):.1f} MB reclaimed; {result.skipped} skipped."
+            self.clean_info.setText(msg); self.cleanup_tile.value.setText("JUST NOW"); self.cleanup_tile.detail.setText(msg)
+            self.log(msg); QMessageBox.information(self,"Cleanup complete",msg)
+        except Exception as exc: QMessageBox.critical(self,"Cleanup error",str(exc))
     def closeEvent(self,event):
         self.capture.stop(); super().closeEvent(event)
